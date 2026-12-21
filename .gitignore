@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.env
+.env.*
+
+# ChromaDB
+chroma_db/
+chroma/
+
+# Uploaded documents
+uploads/
+
+# Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+.pytest_cache/
+.mypy_cache/
+.coverage
