@@ -1,3 +1,5 @@
+from urllib import request
+import traceback
 from text_chunker import split_text
 from embedding_engine import generate_embeddings
 from vector_store import store_chunks
@@ -89,7 +91,7 @@ async def upload_document(file: UploadFile = File(...)):
         file_size = os.path.getsize(file_path)
         uploaded_at = datetime.now().isoformat()
 
-        stored_count = store_chunks(
+        storage_result = store_chunks(
     chunks,
     embeddings,
     filename,
@@ -99,12 +101,13 @@ async def upload_document(file: UploadFile = File(...)):
 )
 
         return {
-            "filename": filename,
-            "characters": len(text),
-            "chunks_stored": stored_count,
-            "uploaded_at": uploaded_at,
-            "message": "Document uploaded and indexed successfully.",
-        }
+    "filename": filename,
+    "document_id": storage_result["document_id"],
+    "characters": len(text),
+    "chunks": storage_result["chunks_stored"],
+    "uploaded_at": uploaded_at,
+    "message": "Document uploaded and indexed successfully.",
+}
 
     except HTTPException:
         if os.path.exists(file_path):
@@ -126,17 +129,30 @@ async def upload_document(file: UploadFile = File(...)):
 
 from pydantic import BaseModel
 
-
 class QuestionRequest(BaseModel):
     question: str
+    document_ids: list[str] = []
 
 class QuizRequest(BaseModel):
     number_of_questions: int = 5
     difficulty: str = "Easy"
+    document_ids: list[str] | None = None
+
+class ImportantTopicsRequest(BaseModel):
+    document_ids: list[str] | None = None
+
+class SummaryRequest(BaseModel):
+    document_ids: list[str] | None = None
 
 @app.post("/ask")
 def ask_ai(request: QuestionRequest):
     question = request.question.strip()
+
+    if not request.document_ids:
+        raise HTTPException(
+            status_code=400,
+            detail="Please select at least one document."
+        )
 
     if not question:
         raise HTTPException(
@@ -145,7 +161,10 @@ def ask_ai(request: QuestionRequest):
         )
 
     try:
-        answer = ask_question(question)
+        answer = ask_question(
+            question,
+            document_ids=request.document_ids
+        )
 
         return {
             "question": question,
@@ -153,14 +172,20 @@ def ask_ai(request: QuestionRequest):
         }
 
     except Exception as error:
+        traceback.print_exc()
+
         raise HTTPException(
             status_code=500,
             detail=f"AI processing failed: {str(error)}"
         )
 
-
 @app.post("/generate-quiz")
 def create_quiz(request: QuizRequest):
+    if not request.document_ids:
+        raise HTTPException(
+            status_code=400,
+            detail="Please select at least one document before generating a quiz."
+        )
 
     if request.number_of_questions < 1 or request.number_of_questions > 10:
         raise HTTPException(
@@ -175,8 +200,16 @@ def create_quiz(request: QuizRequest):
         )
 
     try:
-        # Retrieve uploaded study material
+        # Filter using unique document IDs
+        where_filter = {
+            "document_id": {
+                "$in": request.document_ids
+            }
+        }
+
+        # Retrieve study material
         results = collection.get(
+            where=where_filter,
             include=["documents"]
         )
 
@@ -185,7 +218,7 @@ def create_quiz(request: QuizRequest):
         if not documents:
             raise HTTPException(
                 status_code=404,
-                detail="Please upload study material first."
+                detail="No study material found in the selected documents."
             )
 
         # Combine document chunks
@@ -200,7 +233,7 @@ def create_quiz(request: QuizRequest):
 
         print("QUIZ FUNCTION RESULT:", quiz)
         print("RETURNING QUIZ RESPONSE")
-        
+
         return quiz
 
     except HTTPException:
@@ -211,13 +244,23 @@ def create_quiz(request: QuizRequest):
             status_code=500,
             detail=f"Quiz generation failed: {str(error)}"
         )
-
-@app.get("/important-topics")
-def get_important_topics():
+    
+@app.post("/important-topics")
+def get_important_topics(request: ImportantTopicsRequest):
+    if not request.document_ids:
+        raise HTTPException(
+            status_code=400,
+            detail="Please select at least one document before finding important topics."
+        )
 
     try:
-        # Retrieve uploaded study material
+        # Retrieve only selected documents using unique IDs
         results = collection.get(
+            where={
+                "document_id": {
+                    "$in": request.document_ids
+                }
+            },
             include=["documents"]
         )
 
@@ -245,13 +288,23 @@ def get_important_topics():
             status_code=500,
             detail=f"Topic detection failed: {str(error)}"
         )
-
-@app.get("/generate-summary")
-def get_summary():
+    
+@app.post("/generate-summary")
+def get_summary(request: SummaryRequest):
+    if not request.document_ids:
+        raise HTTPException(
+            status_code=400,
+            detail="Please select at least one document before generating a summary."
+        )
 
     try:
-        # Retrieve uploaded study material
+        # Retrieve selected documents using unique IDs
         results = collection.get(
+            where={
+                "document_id": {
+                    "$in": request.document_ids
+                }
+            },
             include=["documents"]
         )
 
@@ -282,7 +335,6 @@ def get_summary():
             detail=f"Summary generation failed: {str(error)}"
         )
 
-
 @app.get("/documents")
 def get_uploaded_documents():
     try:
@@ -291,35 +343,41 @@ def get_uploaded_documents():
         documents = {}
 
         for metadata in results.get("metadatas", []):
+
             filename = metadata.get("document")
+            document_id = metadata.get("document_id")
 
-            if filename:
-                if filename not in documents:
-                    documents[filename] = {
-                        "filename": filename,
-                        "chunks": 0,
-                        "size": 0,
-                        "characters": 0,
-                        "uploaded_at": metadata.get("uploaded_at", "")
-                    }
+            if not filename or not document_id:
+                continue
 
-                documents[filename]["chunks"] += 1
+            if document_id not in documents:
+                documents[document_id] = {
+                    "id": document_id,
+                    "document_id": document_id,
+                    "name": filename,
+                    "filename": filename,
+                    "chunks": 0,
+                    "size": 0,
+                    "characters": 0,
+                    "uploaded_at": metadata.get("uploaded_at", "")
+                }
 
-                documents[filename]["size"] = max(
-                    documents[filename]["size"],
-                    metadata.get("file_size", 0)
-                )
+            documents[document_id]["chunks"] += 1
 
-                documents[filename]["characters"] = max(
-                    documents[filename]["characters"],
-                    metadata.get("characters", 0)
-                )
+            documents[document_id]["size"] = max(
+                documents[document_id]["size"],
+                metadata.get("file_size", 0)
+            )
 
-                # Keep the latest upload timestamp
-                timestamp = metadata.get("uploaded_at", "")
+            documents[document_id]["characters"] = max(
+                documents[document_id]["characters"],
+                metadata.get("characters", 0)
+            )
 
-                if timestamp > documents[filename]["uploaded_at"]:
-                    documents[filename]["uploaded_at"] = timestamp
+            timestamp = metadata.get("uploaded_at", "")
+
+            if timestamp > documents[document_id]["uploaded_at"]:
+                documents[document_id]["uploaded_at"] = timestamp
 
         return {
             "documents": list(documents.values())
@@ -331,12 +389,11 @@ def get_uploaded_documents():
             detail=f"Could not retrieve documents: {str(error)}"
         )
 
-
-@app.delete("/documents/{filename}")
-def delete_document(filename: str):
+@app.delete("/documents/{document_id}")
+def delete_document(document_id: str):
     try:
         results = collection.get(
-            where={"document": filename},
+            where={"document_id": document_id},
             include=["metadatas"]
         )
 
@@ -351,7 +408,8 @@ def delete_document(filename: str):
         collection.delete(ids=ids)
 
         return {
-            "message": f"{filename} deleted successfully.",
+            "message": "Document deleted successfully.",
+            "document_id": document_id,
             "deleted_chunks": len(ids)
         }
 

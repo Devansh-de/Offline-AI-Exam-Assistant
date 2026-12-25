@@ -39,8 +39,15 @@ QUIZ_SCHEMA = {
 
 
 def generate_quiz(context, number_of_questions=5, difficulty="Easy"):
+    
+    context = context[:8000]
+    print("LIMITED QUIZ CONTEXT LENGTH:", len(context))
 
     valid_questions = []
+    print("QUIZ CONTEXT LENGTH:", len(context))
+    print("REQUESTED QUESTIONS:", number_of_questions)
+    print("DIFFICULTY:", difficulty)
+    
     max_attempts = 3
 
     for attempt in range(max_attempts):
@@ -57,12 +64,19 @@ Generate exactly {remaining} different MCQ questions.
 
 Rules:
 - Use ONLY the supplied study material.
+- Generate clear, exam-style MCQ questions.
+- Questions must be short and written as actual questions.
+- Never copy entire paragraphs as questions.
 - Each question must test one specific concept.
-- Each question must have exactly four short, independent options.
-- Never use process steps or headings as options.
-- Include exactly one correct option.
-- correct_answer must exactly match one option.
-- Include a short explanation.
+- Each option must be short (preferably under 12 words).
+- Options must be meaningful and conceptually different.
+- Exactly ONE option must be correct.
+- correct_answer must be copied EXACTLY from the correct option.
+- Never use option numbers or letters in correct_answer.
+- Never use "All of the above" or "None of the above".
+- Never use True/False questions.
+- Never use identical or nearly identical options.
+- Include a short explanation based on the study material.
 - Do not repeat questions.
 
 Difficulty: {difficulty}
@@ -82,12 +96,15 @@ STUDY MATERIAL:
                     "stream": False,
                     "format": QUIZ_SCHEMA
                 },
-                timeout=180
+                timeout=300
             )
 
             response.raise_for_status()
 
             result = json.loads(response.json()["response"])
+
+            print("\nRAW QUIZ OUTPUT:")
+            print(json.dumps(result, indent=2))
 
         except Exception as error:
             print("QUIZ GENERATION ERROR:", error)
@@ -96,6 +113,14 @@ STUDY MATERIAL:
         for question in result.get("questions", []):
 
             if not isinstance(question, dict):
+                continue
+
+            question_text = str(question.get("question", "")).strip()
+
+            if not question_text or len(question_text) < 10:
+                continue
+            
+            if not question_text.endswith("?"):
                 continue
 
             options = question.get("options", [])
@@ -109,22 +134,36 @@ STUDY MATERIAL:
             if any(not option for option in options):
                 continue
 
-            if len(set(options)) != 4:
+            invalid_options = {"a", "b", "c", "d"}
+
+            if any(option.lower() in invalid_options for option in options):
+                continue
+            
+            if any(len(option.split()) < 2 for option in options):
+                continue
+            
+            if len(set(option.lower() for option in options)) != 4:
+                continue
+            
+            if any(len(option.split()) > 15 for option in options):
                 continue
 
-            if answer.isdigit():
-                index = int(answer) - 1
-                if 0 <= index < 4:
+            # Normalize letter-based answers
+            if answer.upper() in ["A", "B", "C", "D"]:
+                index = ord(answer.upper()) - ord("A")
+                answer = options[index]
+
+            # Normalize numbered answers
+            elif answer[:1] in ["1", "2", "3", "4"]:
+                index = int(answer[0]) - 1
+
+                if answer[1:2] == ".":
                     answer = options[index]
 
-            elif answer.lower().startswith("option "):
-                letter = answer[-1].upper()
-                if letter in "ABCD":
-                    answer = options[ord(letter) - ord("A")]
-
+            # Validate exact answer matching
             if answer not in options:
                 continue
-
+            
             question["options"] = options
             question["correct_answer"] = answer
 
@@ -136,6 +175,8 @@ STUDY MATERIAL:
 
             if question["question"].strip().lower() in existing:
                 continue
+
+            question["question"] = question_text
 
             valid_questions.append(question)
 

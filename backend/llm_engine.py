@@ -1,32 +1,37 @@
-
+import time
 import requests
-
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
 MODEL_NAME = "llama3.2:3b"
 
 
-def generate_answer(question, context):
+def generate_answer(question, context, max_tokens=400):
     """
-    Generate an answer using the local Ollama model.
+    Generate concise, exam-friendly answers using Ollama.
     """
 
-    
     prompt = f"""
 You are an AI study assistant for MCA students.
 
-Answer the question using the provided study material.
+Answer the student's question using the provided study material.
 
-Follow the answer length requested by the student:
-- If the student asks "in short", give a concise answer using short bullet points.
-- If the student asks "in detail", provide a detailed explanation with examples.
-- If the student asks for a 5-mark or 8-mark answer, structure the answer accordingly.
-- If no length is specified, give a balanced, beginner-friendly answer.
+STRICT ANSWER RULES:
 
-Use simple language.
-Use headings and bullet points where useful.
-If the answer is not present in the material,
-clearly say that the material does not contain the answer.
+1. Use simple, beginner-friendly English.
+2. Avoid unnecessary explanations and repetition.
+3. Use short paragraphs and bullet points.
+4. Focus only on information relevant to the question.
+5. Do not repeat the question in your answer.
+
+ANSWER LENGTH:
+- Short answer: 40-70 words.
+- Normal answer: 120-180 words.
+- 5-mark answer: 180-250 words.
+- 8-mark answer: 300-400 words.
+- Detailed answer: Provide sufficient detail without repetition.
+
+If the answer is unavailable in the material,
+clearly mention that.
 
 STUDY MATERIAL:
 {context}
@@ -36,18 +41,27 @@ QUESTION:
 
 ANSWER:
 """
-
-
+    start_time = time.time()
     response = requests.post(
         OLLAMA_URL,
         json={
             "model": MODEL_NAME,
             "prompt": prompt,
-            "stream": False
+            "stream": False,
+            "options": {
+                "num_ctx": 4096,
+                "num_predict": max_tokens,
+                "temperature": 0.2
+            }
         },
-        timeout=180
+        timeout=300
     )
 
     response.raise_for_status()
+    end_time = time.time()
+
+    print(
+        f"Ollama generation time: {end_time - start_time:.2f} seconds"
+    )
 
     return response.json()["response"]

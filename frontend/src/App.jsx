@@ -1,3 +1,4 @@
+import API_BASE_URL from "./api";
 import { useState, useRef, useEffect } from "react";
 import {
   LayoutDashboard,
@@ -15,11 +16,159 @@ import {
   Files,
   Plus,
   ChevronRight,
+  ChevronDown,
   Trash2,
   File,
+  X,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+
+function DocumentSelector({
+  documents,
+  selectedDocuments,
+  setSelectedDocuments
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+
+  const toggleDocument = (documentId) => {
+  setSelectedDocuments((prev) =>
+    prev.includes(documentId)
+      ? prev.filter((item) => item !== documentId)
+      : [...prev, documentId]
+  );
+};
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+
+      {/* HEADER */}
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <div>
+          <h3 className="text-sm font-bold text-slate-800">
+            📚 Study Materials
+          </h3>
+          <p className="text-xs text-slate-500 mt-1">
+            Choose documents for AI analysis.
+          </p>
+        </div>
+
+        <span className="text-xs font-semibold bg-blue-100 text-blue-700 px-3 py-1.5 rounded-full">
+          {selectedDocuments.length === 0
+            ? "No document selected"
+            : `${selectedDocuments.length} selected`}
+        </span>
+      </div>
+
+      {/* SELECTED DOCUMENT CHIPS */}
+      <div className="flex flex-wrap gap-2">
+
+        {selectedDocuments.map((documentId) => {
+  const selectedDoc = documents.find(
+    (doc) => doc.document_id === documentId
+  );
+
+  return (
+    <span
+      key={documentId}
+      className="inline-flex items-center gap-2 bg-blue-50 border border-blue-200 text-blue-700 px-3 py-2 rounded-full text-xs font-semibold max-w-full"
+    >
+      <FileText size={14} className="shrink-0" />
+
+      <span className="truncate max-w-[160px]">
+        {selectedDoc?.name || "Document"}
+      </span>
+
+      <button
+        type="button"
+        onClick={() => toggleDocument(documentId)}
+        className="hover:bg-blue-200 rounded-full p-0.5"
+        aria-label={`Remove ${selectedDoc?.name || "document"}`}
+      >
+        <X size={14} />
+      </button>
+    </span>
+  );
+})}
+
+        {/* ADD DOCUMENT BUTTON */}
+        <button
+          type="button"
+          onClick={() => setIsOpen(!isOpen)}
+          className="inline-flex items-center gap-2 border border-dashed border-blue-300 text-blue-600 hover:bg-blue-50 px-3 py-2 rounded-full text-xs font-semibold transition"
+        >
+          <Plus size={14} />
+          Add documents
+          <ChevronDown
+            size={14}
+            className={`transition ${isOpen ? "rotate-180" : ""}`}
+          />
+        </button>
+
+      </div>
+
+      {/* DOCUMENT DROPDOWN */}
+      {isOpen && (
+        <div className="mt-4 border border-slate-200 rounded-xl p-3 bg-slate-50">
+
+          <div className="flex justify-between items-center mb-3">
+            <p className="text-xs font-bold text-slate-600">
+              Available documents
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setSelectedDocuments([])}
+              className="text-xs text-blue-600 font-semibold hover:underline"
+            >
+              Clear all
+            </button>
+          </div>
+
+          {documents.length === 0 ? (
+            <p className="text-sm text-slate-500">
+              No documents uploaded yet.
+            </p>
+          ) : (
+            <div className="max-h-48 overflow-y-auto space-y-2">
+
+              {documents.map((doc) => (
+                <label
+                  key={doc.document_id}
+                  className="flex items-center gap-3 p-2 rounded-lg hover:bg-white cursor-pointer transition"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedDocuments.includes(doc.document_id)}
+                    onChange={() => toggleDocument(doc.document_id)}
+                    className="accent-blue-600 w-4 h-4"
+                  />
+
+                  <FileText
+                    size={17}
+                    className="text-blue-500 shrink-0"
+                  />
+
+                  <span className="text-sm text-slate-700 break-all">
+                    {doc.name}
+                  </span>
+                </label>
+              ))}
+
+            </div>
+          )}
+
+          <p className="text-xs text-slate-400 mt-3">
+            Select at least one document to enable AI generation.
+          </p>
+
+        </div>
+      )}
+
+    </div>
+  );
+}
+
 function App() {
 const [activeTab, setActiveTab] = useState("Dashboard");
 const [theme, setTheme] = useState("light");
@@ -47,7 +196,7 @@ useEffect(() => {
   const loadDocuments = async () => {
     try {
       const response = await fetch(
-        "http://127.0.0.1:8000/documents"
+        `${API_BASE_URL}/documents`
       );
 
       const result = await response.json();
@@ -57,8 +206,10 @@ useEffect(() => {
       }
 
       const savedDocuments = result.documents.map(doc => ({
-        id: doc.filename,
-        name: doc.filename,
+        id: doc.document_id,
+        document_id: doc.document_id,
+        name: doc.name,
+        filename: doc.filename,
         type: doc.filename.toLowerCase().endsWith(".pdf")
           ? "PDF"
           : "PowerPoint",
@@ -78,6 +229,10 @@ useEffect(() => {
   loadDocuments();
 }, []);
 
+  const [selectedDocuments, setSelectedDocuments] = useState([]);
+  const [selectedQuizDocuments, setSelectedQuizDocuments] = useState([]);
+  const [selectedTopicDocuments, setSelectedTopicDocuments] = useState([]);
+  const [selectedSummaryDocuments, setSelectedSummaryDocuments] = useState([]);
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [chatHistory, setChatHistory] = useState([]);
@@ -119,6 +274,10 @@ useEffect(() => {
   
 
 const handleAsk = async (prompt = question) => {
+    if (selectedDocuments.length === 0) {
+    showToast("Please select at least one document first.", "warning");
+    return;
+  }
   if (!prompt.trim()) {
     showToast("Please enter a question.", "warning");
     return;
@@ -129,13 +288,14 @@ const handleAsk = async (prompt = question) => {
   setAnswer("");
 
   try {
-    const response = await fetch("http://127.0.0.1:8000/ask", {
+    const response = await fetch(`${API_BASE_URL}/ask`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        question: prompt
+        question: prompt,
+        document_ids: selectedDocuments
       })
     });
 
@@ -163,13 +323,26 @@ const handleAsk = async (prompt = question) => {
   }
 };
 
+
 const handleGetImportantTopics = async () => {
   setTopicsLoading(true);
   setImportantTopics([]);
 
   try {
     const response = await fetch(
-      "http://127.0.0.1:8000/important-topics"
+      `${API_BASE_URL}/important-topics`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          document_ids:
+            selectedTopicDocuments.length > 0
+    ? selectedTopicDocuments
+    : null
+        })
+      }
     );
 
     const result = await response.json();
@@ -186,6 +359,7 @@ const handleGetImportantTopics = async () => {
     setTopicsLoading(false);
   }
 };
+
 const handleGenerateQuiz = async () => {
   setQuizLoading(true);
   setQuiz([]);
@@ -194,15 +368,19 @@ const handleGenerateQuiz = async () => {
 
   try {
     const response = await fetch(
-  "http://127.0.0.1:8000/generate-quiz",
+  `${API_BASE_URL}/generate-quiz`,
   {
     method: "POST",
     headers: {
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-    number_of_questions: 5,
-    difficulty: difficulty
+      number_of_questions: 5,
+      difficulty: difficulty,
+      document_ids:
+        selectedQuizDocuments.length > 0
+        ? selectedQuizDocuments
+        : null
     })
   }
 );
@@ -227,13 +405,26 @@ const handleGenerateQuiz = async () => {
   setQuizLoading(false);
 };
 
+
 const handleGenerateSummary = async () => {
   setSummaryLoading(true);
   setSummary("");
 
   try {
     const response = await fetch(
-      "http://127.0.0.1:8000/generate-summary"
+      `${API_BASE_URL}/generate-summary`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          document_ids:
+            selectedSummaryDocuments.length > 0
+              ? selectedSummaryDocuments
+              : null
+        })
+      }
     );
 
     const result = await response.json();
@@ -250,6 +441,7 @@ const handleGenerateSummary = async () => {
 
   setSummaryLoading(false);
 };
+
   
 
 const handleFiles = async (event) => {
@@ -268,7 +460,7 @@ const handleFiles = async (event) => {
     formData.append("file", file);
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/upload", {
+      const response = await fetch(`${API_BASE_URL}/upload`, {
         method: "POST",
         body: formData
       });
@@ -281,14 +473,17 @@ const handleFiles = async (event) => {
 
       setDocuments(current => [
         ...current,
-        {
-  id: crypto.randomUUID(),
+       {
+  id: result.document_id,
+  document_id: result.document_id,
   name: result.filename,
+  filename: result.filename,
   size: file.size,
   type: file.name.toLowerCase().endsWith(".pdf")
     ? "PDF"
     : "PowerPoint",
   characters: result.characters,
+  chunks: result.chunks,
   uploaded_at: result.uploaded_at
 }
       ]);
@@ -309,7 +504,7 @@ const removeDocument = async (id) => {
 
   try {
     const response = await fetch(
-      `http://127.0.0.1:8000/documents/${encodeURIComponent(id)}`,
+       `${API_BASE_URL}/documents/${encodeURIComponent(id)}`,
       {
         method: "DELETE"
       }
@@ -322,8 +517,8 @@ const removeDocument = async (id) => {
     }
 
     setDocuments(current =>
-      current.filter(doc => doc.id !== id)
-    );
+  current.filter(doc => doc.document_id !== id)
+);
 
     setDocumentToDelete(null);
     showToast("Document deleted successfully!", "success");
@@ -444,7 +639,7 @@ const removeDocument = async (id) => {
 <button
   disabled={isDeleting}
   onClick={() => {
-    const id = documentToDelete.id;
+    const id = documentToDelete.document_id;
     removeDocument(id);
   }}
   className="flex-1 px-4 py-3 rounded-xl bg-red-600 text-white font-semibold hover:bg-red-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
@@ -601,7 +796,6 @@ const removeDocument = async (id) => {
     </header>
 
     <section className="bg-gradient-to-r from-blue-700 to-violet-700 text-white rounded-3xl p-5 sm:p-8 mb-8">
-    <h1 className="text-2xl sm:text-3xl font-extrabold leading-tight"></h1>
       <h1 className="text-3xl font-extrabold">
         Learn Smarter. Prepare Better.
       </h1>
@@ -980,7 +1174,7 @@ const filteredDocuments = documents
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {filteredDocuments.map(doc => (
           <div
-            key={doc.id}
+            key={doc.document_id}
             className="group bg-white border border-slate-200 rounded-2xl p-5 hover:shadow-lg hover:border-blue-200 transition duration-200"
           >
             <div className="flex items-start justify-between gap-3">
@@ -1073,6 +1267,13 @@ const filteredDocuments = documents
         </span>
       </div>
 
+{/* DOCUMENT SELECTOR */}
+<DocumentSelector
+  documents={documents}
+  selectedDocuments={selectedDocuments}
+  setSelectedDocuments={setSelectedDocuments}
+/>
+
       {/* CHAT BODY */}
       <div className="p-5 md:p-8 min-h-[350px] bg-slate-50/70">
 
@@ -1095,21 +1296,24 @@ const filteredDocuments = documents
 
   <button
     onClick={() => handleAsk("Explain an important concept from my uploaded study materials in simple words with an example.")}
-    className="text-xs bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-600 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-600 transition cursor-pointer"
+    disabled={selectedDocuments.length === 0 || isAsking}
+    className="text-xs bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-600 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-600 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
   >
     💡 Explain a concept
   </button>
 
   <button
     onClick={() => handleAsk("List and explain the important definitions from my uploaded study materials.")}
-    className="text-xs bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-600 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-600 transition cursor-pointer"
+    disabled={selectedDocuments.length === 0 || isAsking}
+    className="text-xs bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-600 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-600 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
   >
     📖 Important definitions
   </button>
 
   <button
     onClick={() => handleAsk("Help me prepare for my exam using my uploaded study materials. Explain the important topics.")}
-    className="text-xs bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-600 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-600 transition cursor-pointer"
+    disabled={selectedDocuments.length === 0 || isAsking}
+    className="text-xs bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-600 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-600 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
   >
     🎯 Exam preparation
   </button>
@@ -1218,13 +1422,13 @@ const filteredDocuments = documents
               if (e.key === "Enter" && !isAsking) handleAsk();
             }}
             placeholder="Ask a question about your study materials..."
-            disabled={isAsking}
+            disabled={selectedDocuments.length === 0 || isAsking}
             className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-5 py-4 text-sm outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:opacity-60"
           />
 
           <button
             onClick={handleAsk}
-            disabled={isAsking || !question.trim()}
+            disabled={selectedDocuments.length === 0 || isAsking || !question.trim()}
             className="bg-gradient-to-r from-blue-600 to-violet-600 text-white px-7 py-4 rounded-xl font-semibold flex items-center justify-center gap-2 hover:shadow-lg transition disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <MessageSquare size={18} />
@@ -1254,11 +1458,16 @@ const filteredDocuments = documents
       <h2 className="text-3xl font-extrabold text-slate-900 mt-2">
         AI Quiz Generator
       </h2>
-      <p className="text-slate-500 mt-2">
-        Practice with intelligent quizzes created from your study materials.
-      </p>
-    </header>
-
+{/* DOCUMENT SELECTOR */}
+<DocumentSelector
+  documents={documents}
+  selectedDocuments={selectedQuizDocuments}
+  setSelectedDocuments={setSelectedQuizDocuments}
+/>
+<p className="text-slate-500 mt-2">
+  Practice with intelligent quizzes created from your study materials.
+</p>
+</header>
     {/* QUIZ SETTINGS */}
     <section className="bg-gradient-to-r from-blue-700 to-violet-700 rounded-3xl p-7 md:p-9 text-white mb-8">
       <div className="flex items-center gap-3 mb-4">
@@ -1290,9 +1499,9 @@ const filteredDocuments = documents
 
         <button
           onClick={handleGenerateQuiz}
-          disabled={quizLoading}
+          disabled={selectedQuizDocuments.length === 0 || quizLoading}
           className="mt-5 bg-white text-blue-700 px-6 py-3 rounded-xl font-bold hover:bg-blue-50 transition disabled:opacity-50"
-        >
+>
           {quizLoading ? "Generating Quiz..." : "✨ Generate 5 Questions"}
         </button>
       </div>
@@ -1523,9 +1732,15 @@ const filteredDocuments = documents
           Analyze your uploaded notes and discover important exam concepts.
         </p>
 
+{/* DOCUMENT SELECTOR */}
+<DocumentSelector
+  documents={documents}
+  selectedDocuments={selectedTopicDocuments}
+  setSelectedDocuments={setSelectedTopicDocuments}
+/>
         <button
           onClick={handleGetImportantTopics}
-          disabled={topicsLoading}
+          disabled={selectedTopicDocuments.length === 0 || topicsLoading}
           className="bg-white text-blue-700 px-6 py-3 rounded-xl font-bold hover:bg-blue-50 transition disabled:opacity-50"
         >
           {topicsLoading
@@ -1682,9 +1897,15 @@ const filteredDocuments = documents
           Your local AI will analyze your available study materials and prepare revision notes.
         </p>
 
+{/* DOCUMENT SELECTOR */}
+<DocumentSelector
+  documents={documents}
+  selectedDocuments={selectedSummaryDocuments}
+  setSelectedDocuments={setSelectedSummaryDocuments}
+/>
         <button
           onClick={handleGenerateSummary}
-          disabled={summaryLoading}
+          disabled={selectedSummaryDocuments.length === 0 || summaryLoading}
           className="mt-5 bg-white text-blue-700 px-6 py-3 rounded-xl font-bold hover:bg-blue-50 transition disabled:opacity-50"
         >
           {summaryLoading
